@@ -1,0 +1,185 @@
+{
+  "id": "tmdb-episode-group",
+  "name": "TMDB 剧集组",
+  "version": "1.0.4",
+  "author": "sirie",
+  "protocol": 1,
+  "description": "只用 TMDB。按每季正片集数匹配，唯一全季匹配或多个全季匹配中仅一个命中剧集平台时可自动采用。平台依据网络 ID、名称及组名或描述判断。本地季数较少且完全匹配组均未命中平台时须手动确认。支持增量检测、忽略、保存映射和预览写回，默认仅补空且不更新剧照。",
+  "minServerVersion": "0.18.12",
+  "entry": {
+    "linux/amd64": "bin/tmdb-episode-group-linux-amd64",
+    "linux/arm64": "bin/tmdb-episode-group-linux-arm64"
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/tvgroup/page",
+      "auth": "admin"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tvgroup/status",
+      "auth": "admin"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tvgroup/series",
+      "auth": "admin"
+    },
+    {
+      "method": "POST",
+      "path": "/api/tvgroup/detect",
+      "auth": "admin",
+      "timeoutSec": 10
+    },
+    {
+      "method": "POST",
+      "path": "/api/tvgroup/detect/stop",
+      "auth": "admin",
+      "timeoutSec": 10
+    },
+    {
+      "method": "POST",
+      "path": "/api/tvgroup/preview",
+      "auth": "admin",
+      "timeoutSec": 30
+    },
+    {
+      "method": "POST",
+      "path": "/api/tvgroup/assign",
+      "auth": "admin",
+      "timeoutSec": 30
+    },
+    {
+      "method": "POST",
+      "path": "/api/tvgroup/unassign",
+      "auth": "admin",
+      "timeoutSec": 10
+    },
+    {
+      "method": "POST",
+      "path": "/api/tvgroup/autoapply",
+      "auth": "admin",
+      "timeoutSec": 10
+    },
+    {
+      "method": "POST",
+      "path": "/api/tvgroup/scrape",
+      "auth": "admin",
+      "timeoutSec": 10
+    },
+    {
+      "method": "GET",
+      "path": "/api/tvgroup/jobs/{id}",
+      "auth": "admin",
+      "timeoutSec": 10
+    },
+    {
+      "method": "POST",
+      "path": "/api/tvgroup/jobs/{id}/cancel",
+      "auth": "admin",
+      "timeoutSec": 10
+    },
+    {
+      "method": "POST",
+      "path": "/api/tvgroup/resume-auto",
+      "auth": "admin",
+      "timeoutSec": 10
+    },
+    {
+      "method": "POST",
+      "path": "/api/tvgroup/apply",
+      "auth": "admin",
+      "timeoutSec": 10
+    },
+    {
+      "method": "POST",
+      "path": "/api/tvgroup/ignore",
+      "auth": "admin",
+      "timeoutSec": 10
+    }
+  ],
+  "page": {
+    "title": "TMDB 剧集组",
+    "path": "/api/tvgroup/page",
+    "icon": "tv"
+  },
+  "config": [
+    {
+      "key": "tmdbKey",
+      "type": "secret",
+      "label": "TMDB 凭据",
+      "description": "填写 TMDB API 密钥或 Read Access Token。插件自动识别类型，无需填写 Bearer 前缀。",
+      "required": true,
+      "placeholder": "输入 TMDB 凭据"
+    },
+    {
+      "key": "apiKey",
+      "type": "secret",
+      "label": "NovaEmby API 密钥",
+      "description": "检测和写回需要管理员 API 密钥，请与 NovaEmby 地址一起填写。",
+      "required": false,
+      "placeholder": "填写 NovaEmby 管理员 API 密钥"
+    },
+    {
+      "key": "serverUrl",
+      "type": "string",
+      "label": "NovaEmby 地址",
+      "description": "填写插件可以访问的 NovaEmby 根地址，与管理员 API 密钥一起填写或一起留空。",
+      "required": false,
+      "placeholder": "例如 http://127.0.0.1:8096"
+    },
+    {
+      "key": "language",
+      "type": "select",
+      "label": "分集语言",
+      "description": "集名或简介缺失时，尝试使用英文。",
+      "default": "zh-CN",
+      "options": [
+        {
+          "value": "zh-CN",
+          "label": "简体中文"
+        },
+        {
+          "value": "zh-TW",
+          "label": "繁體中文"
+        },
+        {
+          "value": "en-US",
+          "label": "English"
+        }
+      ],
+      "required": true
+    },
+    {
+      "key": "cacheDays",
+      "type": "select",
+      "label": "缓存时长",
+      "description": "强制刷新和写回复核会直接查询 TMDB。",
+      "required": true,
+      "default": "3",
+      "options": [
+        {
+          "value": "1",
+          "label": "1 天"
+        },
+        {
+          "value": "3",
+          "label": "3 天"
+        },
+        {
+          "value": "7",
+          "label": "7 天"
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "types": [
+      "Episode"
+    ],
+    "timeoutSec": 8,
+    "concurrency": 2
+  },
+  "memoryLimitMb": 256
+}
