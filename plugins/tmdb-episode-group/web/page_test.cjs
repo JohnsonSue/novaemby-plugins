@@ -1,0 +1,532 @@
+// Run with Node.js 20+ using only built-in modules. HTTP and DOM are simulated.
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync(__dirname+'/page.html','utf8');
+const all=n=>[n,...n.children.flatMap(all)];
+class El {
+ constructor(tag){this.tag=tag;this.children=[];this.style={};this.classList={
+   add:k=>this.classList.toggle(k,true),toggle:(k,on)=>{
+     const names=new Set((this.className||'').split(' ').filter(Boolean));
+     if(on)names.add(k);else names.delete(k);
+     this.className=[...names].join(' ');
+   }
+ };this.dataset={};this.open=false;}
+ setAttribute(k,v){this[k]=v}
+ addEventListener(k,f){this['on'+k]=f}
+ prepend(n){this.children.unshift(n);n.parent=this}
+ append(...nodes){this.children.push(...nodes);nodes.forEach(n=>n.parent=this)}
+ replaceWith(n){const a=this.parent.children;a[a.indexOf(this)]=n;n.parent=this.parent}
+ remove(){this.parent.children=this.parent.children.filter(x=>x!==this)}
+ replaceChildren(...nodes){this.children=[];this.append(...nodes)}
+ querySelector(sel){return all(this).find(e=>e.className?.split(' ').includes(sel.slice(1)))}
+ closest(sel){
+   for(let node=this;node;node=node.parent){
+     if(sel.split(',').some(x=>x===node.tag||node.className?.split(' ').includes(x.slice(1))))return node;
+   }
+ }
+ showModal(){this.open=true}
+ close(){this.open=false}
+}
+function setup(source,fetch){
+ const ids=Object.fromEntries(Array.from(source.matchAll(/id="([^"]+)"/g),m=>[m[1],new El(m[1])]));
+ ids.actionDialog.tag='dialog';
+ assert.equal((source.match(/<nav\b/g)||[]).length,1)
+ assert.match(source,/<header class="topbar panel">[\s\S]*class="tabs"[\s\S]*class="theme"[\s\S]*id="btnDetect"[\s\S]*<\/header>/)
+ assert.match(source,/\.tabs\{[^}]*overflow-x:auto/)
+ assert.match(source,/:root\{[^}]*--bg:#f5f3ff[^}]*--paper:#fff/)
+ assert.match(source,/:root\[data-theme=dark\]\{[^}]*--bg:#19172f[^}]*--paper:#23233b/)
+ assert.match(source,/id="overview"[\s\S]*id="metrics"[\s\S]*<\/section>\s*<section id="library"[^>]*hidden>/)
+ assert.equal((source.match(/id="metrics"/g)||[]).length,1)
+ assert.doesNotMatch(source.slice(source.indexOf('<section id="library"'),source.indexOf('</main>')),/metrics|class="stat/)
+ assert.doesNotMatch(source,/<script[^>]+src=|<link[^>]+href=|<img\b|@import/)
+ assert.doesNotMatch(source,/采用并写回|仅采用|保存指定|已配置/)
+ assert.match(source,/#btnDetect,#quick \.btn\.primary,\.card \.btn\.primary\{background:var\(--tint\);color:var\(--accent\)[^}]*box-shadow:none/)
+ assert.match(source,/#btnDetect:hover,#quick \.btn\.primary:hover,\.card \.btn\.primary:hover\{[^}]*filter:none/)
+ assert.match(source,/:root\{[^}]*--warn:#806c46;--warnbg:#fff7e3/)
+ assert.match(source,/\.season-line span\.diff\{color:var\(--warn\);background:var\(--warnbg\);font-weight:500;/)
+ assert.match(source,/#quick\{[^}]*width:min\(100%,296px\)/)
+ const tabs=new El('nav');
+ const themes=Array.from(source.matchAll(/<button data-theme="([^"]+)"/g),m=>Object.assign(new El('button'),{dataset:{theme:m[1]}}));
+ const document={documentElement:new El('html'),createElement:t=>new El(t),createElementNS:(_,t)=>new El(t),
+   createTextNode:t=>Object.assign(new El('text'),{textContent:t}),getElementById:id=>ids[id],
+   querySelector:s=>s==='.tabs'?tabs:null,querySelectorAll:s=>s==='.theme button'?themes:[],
+   cookie:'nova_csrf=old; nova_csrf_12345678=inst'};
+ const values=new Map();
+ const localStorage={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+ const system={matches:false,addEventListener(k,f){this[k]=f}};
+ const ctx=vm.createContext({document,URL,URLSearchParams,Headers,Response,fetch,location:{origin:'https://example.org'},
+   AbortController,setTimeout,clearTimeout,localStorage,matchMedia:()=>system});
+ return {ctx,ids,tabs,themes,values,system,init:()=>vm.runInContext(source.split('<script>')[1].split('</script>')[0],ctx)};
+}
+const group='5eb730dfca7ec6001f7beb51';
+const series={seriesId:'s',tv:71446,name:'<纸房子>',class:'needs',mode:'open',decision:{localCounts:{1:13},state:'ambiguous',groups:Array.from({length:6},(_,i)=>({name:'组'+i,id:group,counts:{1:13},exact:true}))}};
+const post=[],get=[],queries=[];
+function checkNav(tabs){
+ assert.deepEqual(tabs.children.map(b=>b.children[1].textContent),['总览','需要剧集组','已映射','结构不一致','已忽略','全部剧集'])
+ assert(tabs.children.every(b=>b.children.length===2 && b.children[0].tag==='svg' && b.children[1].tag==='span'))
+}
+const counts=ids=>ids.metrics.children.map(b=>b.children[1].textContent);
+const responses={
+  status:{configured:{tmdb:true,server:true,host:true},counts:{needs:1,suspicious:5,configured:4,ignored:2,total:813}},
+  series:{total:1,items:[series]},
+  preview:{
+    seriesId:'s',expiresAt:Math.floor(Date.now()/1000)+900,previewId:'p',groupId:group,groupName:'Parts',writeMode:'fill',writeStills:false,total:1,
+    entries:[{season:1,number:1,status:'ok',targetName:'New',targetId:123,localName:'Old',replaceFields:['Name'],fillFields:[]}]
+  },
+  assign:{mode:'manual'},apply:{id:'job',kind:'apply'},
+  'jobs/job':{
+    state:'done',kind:'apply',message:'已完成',total:1,checked:1,ok:1,skipped:0,failed:0,
+    imagesTotal:1,imagesOk:0,imagesFailed:1,
+    results:[{status:'ok',message:'S01E01 已更新',imageStatus:'failed',imageMessage:'宿主返回 HTTP 500'}]
+  },
+  ignore:{ignored:true},unassign:{mode:'disabled'}
+};
+const fetch=async(url,opts)=>{
+ const route=url.pathname.slice('/api/tvgroup/'.length);
+ if(opts.method==='POST'){
+ assert.equal(opts.headers.get('X-Nova-CSRF'),'inst');post.push([route,JSON.parse(opts.body)]);
+  }else{
+   get.push(route)
+   if(route==='series')queries.push(url.searchParams.get('filter'))
+ }
+ if(responses[route] instanceof Error)throw responses[route];
+ if(!responses[route])throw Error(route);
+ return new Response(JSON.stringify(responses[route]),{headers:{'content-type':'application/json','X-Nova-CSRF-Cookie':'nova_csrf_12345678'}})
+};
+const {ctx,ids,tabs,themes,values,system,init}=setup(html,fetch);
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+const has=(el,text)=>all(el).some(n=>n.textContent===text);
+const btn=(n,text)=>all(n).find(e=>e.tag==='button'&&e.textContent===text);
+function pick(root,index=0){
+ const radio=all(root).filter(e=>e.type==='radio')[index]
+ assert(radio&&!radio.disabled)
+ radio.checked=true
+ radio.onchange()
+}
+async function run(){
+ await init()
+ assert(Buffer.byteLength(html)<100000 && !html.includes('innerHTML'))
+ assert.equal(tabs.children.length,6)
+ assert.doesNotMatch(html,/离线预览|演示逐集结果|demoTask|demoOrigin/)
+ assert.deepEqual(get,['status'])
+ assert.equal(ids.section.textContent,'总览')
+ assert(!ids.overview.hidden && ids.library.hidden)
+ checkNav(tabs)
+ assert.deepEqual(ids.metrics.children.map(b=>b.children[0].textContent),['需要剧集组','已映射','结构不一致','已忽略'])
+ assert.deepEqual(ids.quick.children.slice(1).map(b=>b.children[1].textContent),['查看需要剧集组','查看已映射','查看结构不一致'])
+ assert.deepEqual(counts(ids),[1,4,5,2])
+ assert.match(ids.summary.textContent,/已扫描 813 部剧集，1 部需要剧集组，4 部已映射，5 部结构不一致/)
+ assert.equal(ids.fraction.textContent,'已映射 4 / 813')
+ assert.equal(ids.percent.textContent,'0.5%')
+ assert.equal(ids.progressArc['stroke-linecap'],'butt')
+ ctx.renderCounts({total:0})
+ assert.equal(ids.percent.textContent,'0%')
+ assert.equal(ids.progressArc['stroke-dasharray'],'0 100')
+ ctx.renderCounts(responses.status.counts)
+ assert.deepEqual(tabs.children.map(b=>b.dataset.f),['overview','needs','configured','suspicious','ignored','all'])
+ const descriptions=new Set()
+ for(const b of tabs.children){
+   assert.equal(b.children[0].tag,'svg')
+   const home=b.dataset.f==='overview'
+   await b.onclick()
+   assert.equal(ids.section.textContent,b.children[1].textContent)
+   assert.equal(ids.overview.hidden,!home)
+   assert.equal(ids.library.hidden,home)
+   assert.deepEqual(tabs.children.filter(t=>t['aria-pressed']==='true'),[b])
+   assert.deepEqual(tabs.children.filter(t=>t.className.includes('active')),[b])
+   if(home)continue
+   assert(ids.description.textContent)
+   descriptions.add(ids.description.textContent)
+ }
+ assert.equal(descriptions.size,5)
+ assert.deepEqual(queries,['needs','configured','suspicious','ignored','all'])
+ for(const link of [...ids.metrics.children,...ids.quick.children.slice(1),ids.viewAll]){
+   await tabs.children[0].onclick()
+   assert.equal(ids.list.children.length,0)
+   await link.onclick()
+   assert(ids.overview.hidden&&!ids.library.hidden)
+ }
+ assert.deepEqual(queries.slice(5),['needs','configured','suspicious','ignored','needs','configured','suspicious','all'])
+ assert.equal(ids.quick.children[0].onclick,ids.btnDetect.onclick)
+ ctx.renderDetectState({detect:{running:true,checked:44,total:77}})
+ assert(ids.btnDetect.disabled&&ids.quick.children[0].disabled&&!ids.scan.hidden)
+ assert.equal(ids.scanProgress.value,44)
+ assert.equal(ids.scanProgress.max,77)
+ ctx.renderDetectState({detect:{finishedAt:1,checked:77}})
+ assert(!ids.btnDetect.disabled&&!ids.quick.children[0].disabled&&ids.scan.hidden)
+ assert.equal(ctx.document.documentElement.dataset.theme,'light')
+ system.matches=true; system.change()
+ assert.equal(ctx.document.documentElement.dataset.theme,'dark')
+ themes[1].onclick()
+ assert.equal(values.get('tmdb-episode-group.theme'),'light')
+ assert.equal(ctx.document.documentElement.dataset.theme,'light')
+ ctx.notice('old')
+ await tabs.children[2].onclick()
+ assert(ids.result.hidden && ids.result.textContent==='' && ids.section.textContent==='已映射')
+ ctx.notice('old')
+ ids.q.value='71446';ids.q.oninput()
+ assert(ids.result.hidden)
+ await new Promise(resolve=>setTimeout(resolve,320))
+ assert.equal(vm.runInContext('S.q',ctx),'71446')
+ ctx.notice('old')
+ await ctx.loadList()
+ assert(ids.result.hidden)
+ ctx.renderDetectState({counts:{},detect:{finishedAt:1,error:'old failure'}})
+ assert(!ids.detectInfo.textContent.includes('old failure'))
+ assert.match(ids.detectInfo.textContent,/已检查 0 部$/)
+ await tabs.children[1].onclick()
+ const card=ids.list.children[0],dlg=ids.actionDialog;
+ assert.equal(ids.metrics.children[3].children[1].textContent,2)
+ const radios=all(card).filter(e=>e.type==='radio')
+ assert.equal(radios.length,6)
+ assert(radios.every(r=>!r.checked))
+ const adopt=btn(card,'采用')
+ const shared=card.querySelector('.choice-bar')
+ assert(shared.hidden&&adopt.parent===shared)
+ assert.deepEqual(all(shared).filter(e=>e.tag==='button'),[adopt])
+ await adopt.onclick()
+ assert.equal(post.length,0)
+ pick(card,3)
+ assert(!shared.hidden&&has(card,'已选 · 组3'))
+ const code=card.querySelector('.code')
+ code.value='manual';code.oninput()
+ assert(has(card,'已选 · 手动指定')&&radios.every(r=>!r.checked))
+ code.value='';code.oninput()
+ assert(shared.hidden)
+ pick(card)
+ assert.equal(post.length,0)
+ const saved=responses.preview
+ responses.preview=Error('该剧集组数据异常')
+ ctx.notice('old')
+ await adopt.onclick()
+ assert(ids.result.hidden && !dlg.open)
+ assert.equal(card.querySelector('.msg').textContent,'该剧集组数据异常')
+ responses.preview=saved;post.length=0
+ ctx.notice('old')
+ assert.equal(all(card).filter(e=>e.textContent==='采用').length,1)
+ assert(!btn(card,'自动匹配并保存'))
+ await adopt.onclick()
+ assert(dlg.open)
+ assert.equal(post.length,1)
+ assert(ids.result.hidden && !card.querySelector('.msg').textContent)
+ assert(!dlg.querySelector('.options')&&!btn(dlg,'确认写回'))
+ await btn(dlg,'确认采用').onclick()
+ assert.deepEqual(post,[['preview',{seriesId:'s',groupId:group}],['assign',{seriesId:'s',groupId:group,previewId:'p'}]])
+ assert(!dlg.open && !ids.tasks.children.length && !get.includes('jobs/job'))
+ assert.equal(ids.section.textContent,'需要剧集组')
+ assert(!ids.result.hidden&&ids.result.role==='status'&&ids.result.textContent.includes('已映射'))
+ const mapped={...series,mode:'manual',groupId:group,rev:3}
+ responses.series.items=[mapped]
+ await tabs.children[5].onclick()
+ assert(!btn(ids.list,'预览写回') && !ids.list.querySelector('.metadata') && ids.result.hidden)
+ await tabs.children[2].onclick()
+ assert.equal(post.length,2)
+ const details=ids.list.querySelector('.metadata')
+ assert(details&&!details.open)
+ post.length=0
+ responses.preview={...saved,revision:3,entries:[
+   {season:0,number:1,status:'special',note:'特别篇或未知集号'},
+   {...saved.entries[0],currentTmdb:'567',targetAirDate:'2020-02-03',targetOverview:'<b>简介</b>',stillUrl:'mock',versions:2},
+   {season:1,number:2,status:'locked',note:'条目已锁定',targetId:124},
+   {season:2,number:101,status:'conflict',note:'位置缺失'}
+ ]}
+ details.open=true;await details.ontoggle()
+ const seasons=details.querySelector('.seasons').children
+ assert.deepEqual(seasons.map(b=>b.textContent),['特别篇 / 未知季 · 1 集','第 1 季 · 2 集','第 2 季 · 1 集'])
+ assert.equal(seasons[1]['aria-pressed'],'true')
+ for(const text of ['S01E01','New','2020-02-03','<b>简介</b>','条目已锁定','TMDB 暂无分集简介'])assert(has(details,text))
+ const facts=details.querySelector('.facts')
+ assert(facts.children[0].textContent.includes('Old')&&facts.children[0].textContent.includes('567'))
+ assert(facts.children[1].textContent.includes('123')&&facts.children[1].textContent.includes('有剧照'))
+ seasons[2].onclick()
+ assert(has(details,'S02E101')&&has(details,'位置缺失')&&!has(details,'S01E01'))
+ seasons[0].onclick()
+ assert(has(details,'S00E01')&&has(details,'特别篇或未知集号'))
+ assert.deepEqual(post,[['preview',{seriesId:'s',groupId:group}]])
+ assert(!dlg.open&&!ids.tasks.children.length)
+ details.open=false;await details.ontoggle()
+ assert(!details.querySelector('.seasons'))
+ responses.preview.revision=4
+ details.open=true;await details.ontoggle()
+ assert(details.querySelector('.err').textContent.includes('映射已变化'))
+ responses.preview=Error('读取失败')
+ await details.ontoggle()
+ assert(details.querySelector('.err').textContent.includes('读取失败'))
+ responses.preview={...saved,revision:3,entries:[]}
+ await details.ontoggle()
+ assert(has(details,'暂无本地分集。'))
+ const loading=details.ontoggle()
+ details.open=false;await details.ontoggle();await loading
+ assert(!details.querySelector('.seasons')&&!has(details,'暂无本地分集。'))
+ assert(post.every(([path])=>path==='preview'))
+ post.length=0
+ responses.preview={...saved,revision:3,previewId:'p2'}
+ await btn(ids.list,'预览写回').onclick()
+ assert(dlg.open && dlg.querySelector('.options') && !btn(dlg,'确认采用'))
+ assert.deepEqual(post,[['preview',{seriesId:'s',groupId:group}]])
+ assert(!all(dlg).some(e=>e.tag==='select'))
+ const replace=all(dlg).find(e=>e.value==='replace')
+ replace.checked=true;replace.onchange()
+ const stills=all(dlg).find(e=>e.type==='checkbox');stills.checked=true;stills.onchange()
+ assert.equal(dlg.querySelector('.totals').textContent,'将写回 1 集，跳过 0 集')
+ await btn(dlg,'确认写回').onclick()
+ assert(!dlg.open)
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.deepEqual(post.map(x=>x[0]),['preview','apply'])
+ assert.deepEqual(post[1][1],{seriesId:'s',groupId:group,previewId:'p2',writeMode:'replace',writeStills:true})
+ assert(get.includes('jobs/job'))
+ assert(all(ids.tasks).some(e=>e.textContent?.includes('文字成功 1，跳过 0，失败 0。剧照成功 0，未下载 1')))
+ const panel=ids.tasks.children[0],head=panel.querySelector('.task-head'),fold=panel.querySelector('.fold')
+ assert.equal(head.parent,panel); assert.equal(fold.parent,panel)
+ assert(head.querySelector('.taskText') && btn(head,'关闭') && !btn(head,'停止'))
+ assert.match(html,/\.task\s*\{[^}]*flex-direction:column/)
+ assert.match(html,/\.task \.fold\s*\{[^}]*width:100%/)
+ assert.match(html,/\.task-results\s*\{[^}]*max-height:360px/)
+ assert(has(fold,'S01E01') && has(fold,'文字 · 已更新') && has(fold,'剧照失败 · 宿主返回 HTTP 500'))
+ const ok=ctx.episodeResult({status:'ok',message:'S11E100 完成',imageStatus:'ok',imageMessage:'剧照已更新'})
+ assert(has(ok,'剧照已更新') && has(ok,'S11E100'))
+ assert(!all(ok).some(e=>e.textContent?.includes('剧照 剧照')))
+ await btn(head,'关闭').onclick()
+ assert.equal(ids.tasks.children.length,0)
+ const conf=ctx.renderCard(mapped);
+ assert(!all(conf).filter(e=>e.tag==='details').some(e=>e.open))
+ assert(btn(conf,'预览写回')&&btn(conf,'取消映射')&&btn(conf,'忽略'))
+ await btn(conf,'取消映射').onclick()
+ assert(dlg.open);await btn(dlg,'确认取消映射').onclick()
+ assert.equal(post.at(-1)[0],'unassign')
+ responses.series.items=[series]
+ await tabs.children[1].onclick()
+ const suppressed=ctx.renderCard({...series,ignored:true})
+ assert.equal(all(suppressed).filter(e=>e.tag==='button').length,1)
+ await btn(suppressed,'取消忽略').onclick()
+ assert.equal(post.at(-1)[1].ignored,false)
+ assert(!btn(ctx.renderCard({...series,class:'subset'}),'采用'))
+ const gm={typeName:'Digital',description:'B站版本 在emby中显示',platformMatch:true,platformName:'Netflix',specialCount:2};
+ const multiple={...series,needsGroup:true,groupMeta:{[group]:gm},decision:{...series.decision,autoGroupId:group,state:'platform',exactCount:2,groups:[...series.decision.groups.slice(0,2),{name:'Temporadas',unavailable:true}]}};
+ const ranked=ctx.renderCard(multiple);
+ for(const label of ['Digital',gm.description,'含特别篇 2 集','与剧集平台一致 · Netflix','Temporadas'])assert(all(ranked).some(x=>x.textContent===label));
+ assert.equal(all(ranked).filter(x=>x.textContent==='采用').length,1);
+ assert(btn(ranked,'自动匹配并保存'));
+ const partial={...multiple,mode:'manual',groupId:group,decision:{state:'no_exact',groups:[{id:group,name:'Original Parts',exact:false}]}};
+ const partialCard=ctx.renderCard(partial)
+ assert(!has(partialCard,'与剧集平台一致 · Netflix')&&has(partialCard,gm.description))
+ ctx.showPlans([{v:partial,pv:{...responses.preview,groupMeta:gm}}],true)
+ assert(!has(dlg,'与剧集平台一致 · Netflix'))
+ await btn(dlg,'取消').onclick()
+ ctx.showPlans([{v:multiple,pv:{...responses.preview,groupMeta:gm}}],true)
+ assert(has(dlg,'与剧集平台一致 · Netflix'))
+ await btn(dlg,'取消').onclick()
+ const stale=ctx.renderCard({...partial,stale:true})
+ assert(has(stale,'待复核') && stale.querySelector('.warn').parent===stale && !stale.querySelector('.fold').open)
+
+ const review=ctx.renderCard({...series,needsGroup:true,warning:'季数更少',needsConfirm:true});
+ assert(!btn(review,'自动匹配并保存'));
+ assert(review.querySelector('.warn') && has(review,'季数更少'))
+ assert(review.querySelector('.compare') && !review.querySelector('.compare').open)
+ assert(!review.querySelector('.cand-title'))
+ assert.match(html,/\.card\.review\{[^}]*var\(--tint\)/)
+ assert.match(html,/\.warn\{color:var\(--warn\);background:var\(--warnbg\)/)
+ pick(review)
+ responses.preview={...saved,warning:'季数更少'};
+ await btn(review,'采用').onclick();
+ assert(dlg.open && dlg.querySelector('.warn') && !dlg.querySelector('.options'));
+ await btn(dlg,'取消').onclick();
+ await batchTests()
+ await offline()
+ console.log('UI OK: segmented modes, page selection, batch preview, assignment, ignore/restore, serial writes, cancellation, in-place remapping, read-only episode metadata, seasons, stale revision, adopt only, configured-only write, single selection, manual entry, disabled groups, preview target, overview, navigation, shortcuts, counters, filters, theme, CSRF, notices, platform, folding, dialogs, jobs, episode grid, offline preview')
+}
+
+function toggle(input,on=true){input.checked=on;input.onchange()}
+async function batchTests(){
+ const mapped=['a','b','c'].map((id,i)=>({...series,name:id,seriesId:id,groupId:group,mode:'manual',rev:2,stale:i===0}))
+ const calls=[],pages=[]
+ let fail='',clock=0,hold=null
+ const mock=async(url,opts)=>{
+   const path=url.pathname.split('/tvgroup/')[1],body=JSON.parse(opts.body||'{}')
+   if(opts.method==='POST')assert.equal(opts.headers.get('X-Nova-CSRF'),'inst')
+   const send=o=>new Response(JSON.stringify(o),{headers:{'content-type':'application/json','X-Nova-CSRF-Cookie':'nova_csrf_12345678'}})
+   if(path==='status')return send(responses.status)
+   if(path==='series'){
+     const offset=Number(url.searchParams.get('offset'))
+     pages.push(offset)
+     return send({items:mapped.slice(offset,offset+2),total:3})
+   }
+   calls.push([path,body])
+   if(path==='preview'){
+     if(fail==='abort')return new Promise((resolve,reject)=>opts.signal.addEventListener('abort',()=>reject(Error('aborted'))))
+     return send({...responses.preview,seriesId:body.seriesId,previewId:'pv'+body.seriesId,revision:fail==='rev'?1:2,
+       expiresAt:fail==='ttl'?1:Math.floor(Date.now()/1000)+900,warning:'',writeMode:'fill'})
+   }
+   if(path==='apply')return send({id:body.seriesId,kind:'apply'})
+   if(path.endsWith('cancel')){hold?.();return send({})}
+   if(fail==='stop')await new Promise(r=>hold=r)
+   clock++
+   return send({...responses['jobs/job'],state:fail==='stop'?'cancelled':fail==='job'?'failed':'done'})
+ }
+ const {ctx,ids,tabs,init}=setup(html,mock)
+ await init();vm.runInContext('S.limit=2',ctx)
+ await tabs.children[2].onclick()
+ const master=ids.batch.querySelector('.check'),dlg=ids.actionDialog
+ const batch=btn(ids.batch,'批量预览写回')
+ assert(batch.disabled&&!ids.batch.hidden)
+ toggle(ids.list.querySelector('.check'))
+ assert(master.indeterminate&&!master.checked)
+ toggle(master)
+ assert(!master.indeterminate&&master.checked)
+ await btn(ids.more,'下一页').onclick()
+ assert.equal(pages.at(-1),2)
+ assert(!master.checked&&batch.disabled&&ids.list.children.length===1)
+ await btn(ids.more,'上一页').onclick()
+ toggle(master)
+ for(fail of ['rev','ttl']){
+   await batch.onclick()
+   assert(!dlg.open&&!ids.result.hidden)
+ }
+ fail='abort'
+ const pending=batch.onclick()
+ await btn(ids.batch,'取消预览').onclick()
+ await pending
+ assert(!dlg.open&&!master.disabled)
+ for(fail of ['','job','stop']){
+   calls.length=0
+   toggle(master)
+   await batch.onclick()
+   assert.deepEqual(calls.map(c=>c[0]),['preview','preview'])
+   const confirm=btn(dlg,'确认批量写回')
+   assert(dlg.open&&confirm.disabled&&dlg.querySelector('.warn'))
+   toggle(dlg.querySelector('.batchplan').querySelector('.check'))
+   toggle(all(dlg).find(e=>e.value==='replace'))
+   assert(!confirm.disabled)
+   assert.equal(dlg.querySelector('.totals').textContent,'2 部 · 将写回 2 集，跳过 0 集')
+   await confirm.onclick()
+   if(fail==='stop')await btn(ids.tasks,'停止批量写回').onclick()
+   await flush();await flush()
+   const submitted=calls.filter(c=>c[0]==='apply').map(c=>c[1])
+   assert.deepEqual(submitted.map(b=>b.previewId),fail?['pva']:['pva','pvb'])
+   assert(submitted.every(b=>b.writeMode==='replace'&&b.groupId===group))
+   if(!fail)assert.deepEqual(calls.slice(2).map(c=>c[0]),['apply','jobs/a','apply','jobs/b'])
+   assert(!master.disabled&&!master.checked)
+   await btn(ids.tasks,'关闭').onclick()
+ }
+ assert.equal(clock,4)
+}
+
+async function offline(){
+ const source=fs.readFileSync(__dirname+'/ui-preview.html','utf8');
+ assert(source.includes("connect-src 'none'")&&!source.includes('location.origin'))
+ const {ids,tabs,init,ctx}=setup(source,()=>{throw Error('unexpected network')})
+ await init()
+ assert.equal(ids.section.textContent,'总览')
+ assert(!ids.overview.hidden && ids.library.hidden)
+ assert.equal(ids.percent.textContent,'33.3%')
+ assert.deepEqual(counts(ids),[2,3,1,1])
+ await ids.metrics.children[1].onclick()
+ assert(ids.overview.hidden && !ids.library.hidden)
+ assert.equal(ids.section.textContent,'已映射')
+ checkNav(tabs)
+ const list=ids.list,dlg=ids.actionDialog
+ assert.equal(list.children.length,3)
+ assert(has(list.children[0],'待复核')&&list.children[0].querySelector('.t').textContent.includes('华山论剑'))
+ assert(has(list,'与剧集平台一致 · Netflix')&&has(list,'含特别篇 2 集'))
+ const row=name=>all(list).find(e=>e.className?.split(' ').includes('cand-row')&&has(e,name))
+ assert(!has(row('Original Parts'),'与剧集平台一致 · Netflix'))
+ assert(!has(row('Italian Parts'),'与剧集平台一致 · Netflix'))
+ assert(row('Temporadas').querySelector('.pick').disabled)
+ assert(!row('Temporadas').onclick)
+ assert(list.children[1].querySelector('.choice-bar').hidden)
+ pick(list.children[2],1)
+ assert(!list.children[2].querySelector('.choice-bar').hidden&&list.children[1].querySelector('.choice-bar').hidden)
+ ids.demoTask.onclick();await flush()
+ assert.equal(ids.tasks.querySelector('.task-results').children.length,114)
+ assert(has(ids.tasks,'剧照已更新'))
+ await tabs.children[1].onclick()
+ assert(has(list,'B站版本 在emby中显示')&&!has(list,'与剧集平台一致 · Cartoon Network'))
+ await tabs.children[3].onclick()
+ assert.equal(all(list).filter(x=>x.textContent==='采用').length,1)
+ assert(!btn(list,'预览写回'))
+ assert(list.querySelector('.choice-bar').hidden)
+ for(const name of ['VOD','Chronological','Czech TV']){
+   assert(!btn(row(name),'采用'))
+   pick(row(name))
+   assert(!dlg.open&&!list.querySelector('.choice-bar').hidden&&has(list,'已选 · '+name))
+   await btn(list,'采用').onclick()
+   assert(has(dlg,'唐顿庄园 · '+name))
+   assert(dlg.open&&dlg.querySelector('.pv-list').children.length===52)
+   await btn(dlg,'取消').onclick()
+ }
+ pick(row('VOD'))
+ await btn(list,'采用').onclick()
+ assert(has(dlg,'唐顿庄园 · VOD')&&!dlg.querySelector('.options'))
+ await btn(dlg,'确认采用').onclick()
+ assert(!dlg.open && has(list,'暂无有相关候选的结构差异。'))
+ checkNav(tabs)
+ await tabs.children[0].onclick()
+ assert.deepEqual(counts(ids),[2,4,0,1])
+ assert.equal(ids.percent.textContent,'44.4%')
+ await tabs.children[4].onclick()
+ assert(btn(list,'取消忽略'))
+ await tabs.children[5].onclick()
+ assert.equal(list.children.length,9)
+ assert(!btn(list,'预览写回'))
+ await tabs.children[2].onclick()
+ const downton=list.children.find(card=>card.querySelector('.t').textContent.includes('唐顿庄园'))
+ assert(has(downton,'VOD'))
+ const meta=downton.querySelector('.metadata')
+ meta.open=true;await meta.ontoggle()
+ assert.equal(meta.querySelector('.seasons').children.length,6)
+ assert(has(meta,'已锁定'))
+ meta.querySelector('.seasons').children[1].onclick()
+ assert(has(meta,'S02E09')&&has(meta,'所选组无对应分集'))
+ meta.open=false;await meta.ontoggle()
+ await btn(downton,'预览写回').onclick()
+ assert(dlg.open && has(dlg,'唐顿庄园 · VOD') && dlg.querySelector('.options'))
+ await btn(dlg,'取消').onclick()
+ const master=ids.batch.querySelector('.check')
+ const old=list.children.find(card=>card.querySelector('.t').textContent.includes('我推的孩子'))
+ toggle(master)
+ const firstCard=list.children[0]
+ old.querySelector('.alternatives').open=true
+ pick(row('Seasons'))
+ await btn(old,'采用').onclick()
+ await btn(dlg,'确认采用').onclick()
+ assert.equal(firstCard,list.children[0])
+ const changed=row('Seasons').closest('.card')
+ assert(changed.querySelector('.alternatives').open&&changed.querySelector('.saved'))
+ assert(changed.querySelector('.check').checked&&master.checked&&has(changed.querySelector('.box'),'Seasons'))
+ await btn(changed,'预览写回').onclick()
+ assert(dlg.open&&has(dlg,'我推的孩子 · Seasons'))
+ await btn(dlg,'取消').onclick()
+ await tabs.children[1].onclick()
+ toggle(master)
+ assert(btn(ids.batch,'批量采用').disabled)
+ await btn(ids.batch,'批量忽略').onclick()
+ assert(dlg.open&&!dlg.querySelector('.options'))
+ await btn(dlg,'取消').onclick()
+ toggle(master,false)
+ pick(row('Classic'))
+ assert(master.indeterminate)
+ pick(row('CN'))
+ assert(master.checked)
+ await btn(ids.batch,'批量采用').onclick()
+ assert(dlg.open&&has(dlg,'憨豆先生动画版 · Classic')&&has(dlg,'新猫和老鼠 · CN'))
+ assert(!dlg.querySelector('.options')&&btn(dlg,'确认批量采用').disabled)
+ toggle(dlg.querySelector('.check'))
+ await btn(dlg,'确认批量采用').onclick()
+ assert(!dlg.open&&ids.batch.hidden)
+ await tabs.children[2].onclick()
+ assert.equal(list.children.length,6)
+ toggle(master)
+ await btn(ids.batch,'批量忽略').onclick()
+ await btn(dlg,'确认批量忽略').onclick()
+ await tabs.children[4].onclick()
+ assert.equal(list.children.length,7)
+ toggle(master)
+ await btn(ids.batch,'批量取消忽略').onclick()
+ await btn(dlg,'确认批量取消忽略').onclick()
+ assert(ids.batch.hidden)
+ await tabs.children[2].onclick()
+ assert.equal(list.children.length,6)
+ const d=await ctx.post('detect',{})
+ await ctx.post('detect/stop',{})
+ assert.equal((await ctx.api('/api/tvgroup/jobs/'+d.jobId)).state,'cancelled')
+}
+run().catch(e=>{console.error(e);process.exitCode=1})

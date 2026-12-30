@@ -1,0 +1,28 @@
+{
+  "formatVersion": 1,
+  "name": "JohnsonSue/novaemby-plugins 的插件",
+  "plugins": [
+    {
+      "id": "tmdb-episode-group",
+      "name": "TMDB 剧集组",
+      "description": "只用 TMDB。按每季正片集数匹配，唯一全季匹配或多个全季匹配中仅一个命中剧集平台时可自动采用。平台依据网络 ID、名称及组名或描述判断。本地季数较少且完全匹配组均未命中平台时须手动确认。支持忽略、预览和采用并写回，默认仅补空且不更新剧照。",
+      "author": "sirie",
+      "versions": [
+        {
+          "version": "1.0.2",
+          "protocol": 1,
+          "minServerVersion": "0.18.12",
+          "platforms": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "url": "https://github.com/JohnsonSue/novaemby-plugins/releases/download/tmdb-episode-group-v1.0.2/tmdb-episode-group-1.0.2.zip",
+          "sha256": "b3a2e1261a415275a244a24d3f935559750d673ff675197a39ed629655fb3356",
+          "size": 5416493,
+          "changelog": "# 1.0.2 · sirie\n\n- 全新界面：淡紫主题、模块化布局、总览页（统计卡片 + 快捷入口）、顶部胶囊导航、浅色/深色/跟随系统主题。\n- 「已配置」中有警示或待复核的剧集置顶显示（服务端先排序再分页）；其他分类页不再重复显示统计卡片。\n- 平台一致标签只对全季完全匹配候选生效（修正 Original Parts 误标）。\n- 修复逐集结果面板布局与「剧照 剧照已更新」重复文案；清理顶部残留错误提示。\n- 支持批量勾选采用 / 预览写回 / 忽略；已映射可按季展开查看分集元数据。\n- 保留空子组兼容与全部后端行为，无新增配置、接口或内存占用。",
+          "releasedAt": 1798634996
+        }
+      ]
+    }
+  ]
+}
